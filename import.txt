@@ -1,0 +1,84 @@
+import streamlit as st
+import pandas as pd
+import random
+import requests
+
+# Função para buscar dados reais (Exemplo usando API pública estável)
+@st.cache_data(ttl=3600) # Guarda os dados por 1 hora para ser rápido
+def buscar_dados_reais():
+    try:
+        # Usando uma API pública que espelha os dados da Caixa
+        url = "https://loteriascaixa-api.herokuapp.com/api/lotofacil"
+        response = requests.get(url)
+        dados = response.json()
+        return dados # Retorna a lista de todos os concursos
+    except:
+        return None
+
+st.set_page_config(page_title="Lotofácil Pro", layout="wide")
+st.title("🍀 Lotofácil Master: Inteligência de Dados")
+
+historico = buscar_dados_reais()
+
+if historico:
+    # Pegamos os últimos 10 concursos
+    ultimos_10 = historico[:10]
+    ultimo_concurso = ultimos_10[0]
+    dezenas_ultimo = [int(d) for d in ultimo_concurso['dezenas']]
+    
+    # --- CÁLCULO DE ESTATÍSTICAS ---
+    todas_dezenas = list(range(1, 26))
+    frequencias = {d: 0 for d in todas_dezenas}
+    atraso = {d: 0 for d in todas_dezenas}
+    
+    # Calcular frequência e verificar atrasos
+    for i, conc in enumerate(ultimos_10):
+        sorteadas = [int(d) for d in conc['dezenas']]
+        for d in sorteadas:
+            frequencias[d] += 1
+            
+    # Calcular atraso real (percorrendo o histórico até achar o número)
+    for d in todas_dezenas:
+        for i, conc in enumerate(historico):
+            if str(d).zfill(2) in conc['dezenas'] or d in [int(x) for x in conc['dezenas']]:
+                atraso[d] = i
+                break
+
+    # --- INTERFACE ---
+    st.sidebar.header("Parâmetros do Gerador")
+    n_repetidas = st.sidebar.slider("Repetir do último concurso:", 8, 10, 9)
+    
+    col1, col2 = st.columns([1, 1])
+    
+    with col1:
+        st.subheader("📊 Frequência (Últimos 10)")
+        df_freq = pd.DataFrame(frequencias.items(), columns=['Dezena', 'Aparições']).set_index('Dezena')
+        st.bar_chart(df_freq)
+
+    with col2:
+        st.subheader("⏳ Dezenas mais Atrasadas")
+        df_atraso = pd.DataFrame(atraso.items(), columns=['Dezena', 'Concursos sem sair']).sort_values('Concursos sem sair', ascending=False)
+        st.table(df_atraso.head(10))
+
+    # --- GERAÇÃO DO JOGO ---
+    if st.button("GERAR COMBINAÇÃO ESTATÍSTICA"):
+        # 1. Repetidas
+        selecao_repetidas = random.sample(dezenas_ultimo, n_repetidas)
+        
+        # 2. Dezenas Atrasadas (Pegamos as que NÃO estão no último e ordenamos pelo maior atraso)
+        ausentes = [d for d in todas_dezenas if d not in dezenas_ultimo]
+        # Ordena as ausentes pelo atraso (descendente) e pega as melhores
+        ausentes_por_atraso = sorted(ausentes, key=lambda x: atraso[x], reverse=True)
+        
+        n_faltam = 15 - n_repetidas
+        selecao_atrasadas = ausentes_por_atraso[:n_faltam]
+        
+        jogo_final = sorted(selecao_repetidas + selecao_atrasadas)
+        
+        st.markdown(f"""
+        <div style="background-color:#2e7d32;padding:20px;border-radius:10px;text-align:center">
+            <h1 style="color:white;">{jogo_final}</h1>
+        </div>
+        """, unsafe_allow_html=True)
+else:
+    st.error("Não foi possível conectar à API. Verifique sua conexão.")
